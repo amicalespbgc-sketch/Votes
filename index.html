@@ -9,11 +9,15 @@
   .carte { background:#fff; max-width:480px; margin:16px auto; padding:20px; border-radius:12px; box-shadow:0 2px 8px rgba(0,0,0,.1); }
   h1 { font-size:20px; margin-top:0; }
   h2 { font-size:17px; }
+  h3 { font-size:15px; margin:14px 0 4px; }
   button { display:block; width:100%; padding:14px; margin:8px 0; font-size:16px; border:none; border-radius:8px; background:#1a73e8; color:#fff; cursor:pointer; }
+  button.choisi { background:#1b7f3b; }
+  button.valider { background:#1b7f3b; margin-top:16px; }
+  button.gris { background:#666; }
   button:disabled { background:#aaa; }
   .erreur { color:#b00020; font-weight:bold; }
-  .ok { color:#1b7f3b; font-weight:bold; }
   .fait { color:#666; font-style:italic; }
+  .voix { border-left:4px solid #1a73e8; padding-left:10px; margin:12px 0; }
 </style>
 </head>
 <body>
@@ -23,13 +27,14 @@
 </div>
 
 <script>
-const URL_API = "https://script.google.com/macros/s/AKfycbx-29tlNDvhF_McjxuCwuYFvypqRdMkE8AEXJsmOwV4Xytn5UAjHQoNxYeW_j8owWBX2A/exec";
-const token = new URLSearchParams(location.search).get("t") || "";
+const API = "https://script.google.com/macros/s/AKfycbx-29tlNDvhF_McjxuCwuYFvypqRdMkE8AEXJsmOwV4Xytn5UAjHQoNxYeW_j8owWBX2A/exec";
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
 const zone = document.getElementById("contenu");
+let donnees = null;
+let selections = {}; // selections[idScrutin][idVoix] = choix
 
-async function appel(params) {
-  const url = URL_API + "?" + new URLSearchParams(params).toString();
-  const rep = await fetch(url);
+async function appeler(params) {
+  const rep = await fetch(API + "?" + new URLSearchParams(params).toString());
   return await rep.json();
 }
 
@@ -40,39 +45,89 @@ function echapper(s) {
 }
 
 async function charger() {
-  if (!token) { zone.innerHTML = '<p class="erreur">Lien invalide : scannez votre QR code.</p>'; return; }
+  if (!TOKEN) {
+    zone.innerHTML = '<p class="erreur">Lien invalide : scannez votre QR code.</p>';
+    return;
+  }
   try {
-    const data = await appel({ action: "contexte", t: token });
-    if (data.erreur) { zone.innerHTML = '<p class="erreur">' + echapper(data.erreur) + '</p>'; return; }
-    let html = "<p>Bonjour <b>" + echapper(data.nom) + "</b></p>";
-    if (!data.scrutins.length) {
-      html += "<p>Aucun scrutin ouvert pour le moment.</p><button onclick='charger()'>Actualiser</button>";
+    const data = await appeler({ action: "contexte", t: TOKEN });
+    if (data.erreur) {
+      zone.innerHTML = '<p class="erreur">' + echapper(data.erreur) + "</p>";
+      return;
     }
-    data.scrutins.forEach(function (s) {
-      html += "<hr><h2>" + echapper(s.question) + "</h2>";
-      if (s.dejaVote) {
-        html += '<p class="fait">Vous avez déjà voté pour ce scrutin.</p>';
-      } else {
-        s.options.forEach(function (o) {
-          html += "<button onclick=\"voter('" + s.id + "', this.dataset.c, this)\" data-c=\"" +
-            echapper(o).split('"').join('&#34;') + "\">" + echapper(o) + "</button>";
-        });
-      }
-    });
-    if (data.scrutins.length) html += "<hr><button style='background:#666' onclick='charger()'>Actualiser</button>";
-    zone.innerHTML = html;
+    donnees = data;
+    selections = {};
+    afficher();
   } catch (e) {
     zone.innerHTML = '<p class="erreur">Erreur de connexion : ' + echapper(e.message) + "</p>";
   }
 }
 
-async function voter(idScrutin, choix, bouton) {
-  if (!confirm("Confirmer votre vote : " + choix + " ?")) return;
+function afficher() {
+  const data = donnees;
+  let html = "<p>Bonjour <b>" + echapper(data.nom) + "</b></p>";
+
+  if (!data.scrutins.length) {
+    html += "<p>Aucun scrutin ouvert pour le moment.</p>";
+  }
+
+  data.scrutins.forEach(function (s, si) {
+    html += "<hr><h2>" + echapper(s.question) + "</h2>";
+    if (s.dejaVote) {
+      html += '<p class="fait">Vous avez déjà voté pour ce scrutin.</p>';
+      return;
+    }
+    data.voix.forEach(function (v, vi) {
+      const titre = v.soi ? "Votre voix" : "Procuration : " + v.nom;
+      html += '<div class="voix"><h3>' + echapper(titre) +
+              " (poids " + v.poids + ")</h3>";
+      s.options.forEach(function (o, oi) {
+        const choisi = selections[s.id] && selections[s.id][v.id] === o;
+        html += '<button class="' + (choisi ? "choisi" : "") +
+                '" onclick="choisir(' + si + "," + vi + "," + oi + ')">' +
+                echapper(o) + "</button>";
+      });
+      html += "</div>";
+    });
+    html += '<button class="valider" onclick="envoyer(' + si + ')">Valider mon vote</button>';
+  });
+
+  html += '<hr><button class="gris" onclick="charger()">Actualiser</button>';
+  zone.innerHTML = html;
+}
+
+function choisir(si, vi, oi) {
+  const s = donnees.scrutins[si];
+  const v = donnees.voix[vi];
+  if (!selections[s.id]) selections[s.id] = {};
+  selections[s.id][v.id] = s.options[oi];
+  afficher();
+}
+
+async function envoyer(si) {
+  const s = donnees.scrutins[si];
+  const sel = selections[s.id] || {};
+  const liste = [];
+  for (const v of donnees.voix) {
+    if (!sel[v.id]) {
+      alert("Veuillez choisir pour : " + (v.soi ? "votre voix" : v.nom));
+      return;
+    }
+    liste.push({ id: v.id, c: sel[v.id] });
+  }
+  const resume = liste.map(function (l) {
+    const v = donnees.voix.find(function (x) { return x.id === l.id; });
+    return v.nom + " : " + l.c;
+  }).join("\n");
+  if (!confirm("Confirmer votre vote ?\n\n" + resume)) return;
+
   document.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
   try {
-    const rep = await appel({ action: "voter", t: token, s: idScrutin, c: choix });
-    if (rep.erreur) { alert(rep.erreur); }
-    else { alert(rep.message || "Vote enregistré."); }
+    const rep = await appeler({
+      action: "voter", t: TOKEN, s: s.id, c: JSON.stringify(liste)
+    });
+    if (rep.erreur) alert(rep.erreur);
+    else alert(rep.message || "Vote enregistré.");
   } catch (e) {
     alert("Erreur de connexion : " + e.message);
   }
