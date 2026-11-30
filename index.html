@@ -31,15 +31,15 @@ const URL_API = "https://script.google.com/macros/s/AKfycbx-29tlNDvhF_McjxuCwuYF
 const TOKEN = new URLSearchParams(location.search).get("t") || "";
 const zone = document.getElementById("contenu");
 let donnees = null;
-let selections = {}; // selections[idScrutin][idVoix] = choix
+let selections = {};
 
 async function appeler(params) {
-  const corps = new URLSearchParams();
+  const q = new URLSearchParams();
   Object.keys(params).forEach(function (k) {
     const v = params[k];
-    corps.set(k, typeof v === "object" ? JSON.stringify(v) : v);
+    q.set(k, typeof v === "object" ? JSON.stringify(v) : v);
   });
-  const rep = await fetch(API, { method: "POST", body: corps });
+  const rep = await fetch(URL_API + "?" + q.toString());
   return await rep.json();
 }
 
@@ -129,7 +129,7 @@ async function envoyer(si) {
   document.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
   try {
     const rep = await appeler({
-      action: "voter", t: TOKEN, s: s.id, c: JSON.stringify(liste)
+      action: "voter", t: TOKEN, s: s.id, c: liste
     });
     if (rep.erreur) alert(rep.erreur);
     else alert(rep.message || "Vote enregistré.");
