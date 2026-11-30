@@ -34,7 +34,12 @@ let donnees = null;
 let selections = {}; // selections[idScrutin][idVoix] = choix
 
 async function appeler(params) {
-  const rep = await fetch(API + "?" + new URLSearchParams(params).toString());
+  const corps = new URLSearchParams();
+  Object.keys(params).forEach(function (k) {
+    const v = params[k];
+    corps.set(k, typeof v === "object" ? JSON.stringify(v) : v);
+  });
+  const rep = await fetch(API, { method: "POST", body: corps });
   return await rep.json();
 }
 
